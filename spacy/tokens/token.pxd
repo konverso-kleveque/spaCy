@@ -11,7 +11,10 @@ from .doc cimport Doc
 from ..errors import Errors
 
 
-cdef const int MISSING_DEP = 0
+# Cython 3+ rejects `cdef const int MISSING_DEP = 0` in .pxd; use an enum so
+# dependents can `cimport MISSING_DEP`.
+cdef enum MISSING_DEP_t:
+    MISSING_DEP = 0
 
 cdef class Token:
     cdef readonly Vocab vocab

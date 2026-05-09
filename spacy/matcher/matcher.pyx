@@ -56,7 +56,14 @@ cdef class Matcher:
         self._fuzzy_compare = fuzzy_compare
 
     def __reduce__(self):
-        data = (self.vocab, self._patterns, self._callbacks, self.validate, self._fuzzy_compare)
+        data = (
+            self.vocab,
+            self._patterns,
+            self._callbacks,
+            self.validate,
+            self._fuzzy_compare,
+            dict(self._filter),
+        )
         return (unpickle_matcher, data, None, None)
 
     def __len__(self):
@@ -141,7 +148,7 @@ cdef class Matcher:
                 for spec in specs:
                     for attr, _ in spec[1]:
                         self._seen_attrs.add(attr)
-            except OverflowError, AttributeError:
+            except (OverflowError, AttributeError):
                 raise ValueError(Errors.E154.format()) from None
         self._patterns.setdefault(key, [])
         self._callbacks[key] = on_match
@@ -164,6 +171,7 @@ cdef class Matcher:
             raise ValueError(Errors.E175.format(key=key))
         self._patterns.pop(norm_key)
         self._callbacks.pop(norm_key)
+        self._filter.pop(norm_key, None)
         cdef int i = 0
         while i < self.patterns.size():
             pattern_key = get_ent_id(self.patterns.at(i))
@@ -341,11 +349,14 @@ cdef class Matcher:
             return key
 
 
-def unpickle_matcher(vocab, patterns, callbacks, validate, fuzzy_compare):
+def unpickle_matcher(vocab, patterns, callbacks, validate, fuzzy_compare, filters=None):
     matcher = Matcher(vocab, validate=validate, fuzzy_compare=fuzzy_compare)
+    if filters is None:
+        filters = {}
     for key, pattern in patterns.items():
         callback = callbacks.get(key, None)
-        matcher.add(key, pattern, on_match=callback)
+        greedy = filters.get(key)
+        matcher.add(key, pattern, on_match=callback, greedy=greedy)
     return matcher
 
 
@@ -915,8 +926,8 @@ class _FuzzyPredicate:
             value = token._.get(self.attr)
         else:
             value = token.vocab.strings[get_token_attr_for_matcher(token.c, self.attr)]
-        if self.value == value:
-            return True
+        # Always consult fuzzy_compare so Matcher(..., fuzzy_compare=...) can override
+        # matching for exact strings as well as approximate ones.
         return self.fuzzy_compare(value, self.value, self.fuzzy)
 
 
